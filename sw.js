@@ -1,8 +1,9 @@
 // P0sswd service worker — caches the app shell for full offline use.
 // Note: only static app files are cached. The vault lives in localStorage,
 // which the SW never touches, so no plaintext is ever cached.
-const CACHE = "p0sswd-v1";
-const ASSETS = ["./index.html", "./manifest.json", "./icon.svg"];
+const CACHE = "p0sswd-v2";
+const ASSETS = ["./index.html", "./manifest.json", "./icon.svg",
+  "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
