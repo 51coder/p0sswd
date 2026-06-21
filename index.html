@@ -110,6 +110,12 @@
   .detail .v code{font-family:ui-monospace,monospace}
   .badge2fa{font-size:10px;font-weight:700;color:var(--accent2);border:1px solid var(--accent2);
     border-radius:5px;padding:0 5px;vertical-align:middle;margin-left:4px}
+  .hscore{font-size:46px;font-weight:800;text-align:center;line-height:1.1;margin:4px 0}
+  .hgroup{margin-top:18px}
+  .hgroup h4{margin:0 0 2px;font-size:14px}
+  .hr{display:flex;align-items:center;gap:10px;padding:8px;border-radius:9px;cursor:pointer;margin-top:4px}
+  .hr:hover{background:var(--panel2)}
+  .hr .hru{color:var(--muted);font-size:12px;margin-left:auto;white-space:nowrap}
   .totp-ring{flex:none;width:60px;height:6px;border-radius:6px;background:var(--line);overflow:hidden}
   .totp-ring i{display:block;height:100%;width:100%;background:var(--accent);transition:width 1s linear}
   a{color:var(--accent)}
@@ -154,6 +160,7 @@
         <div class="hint" id="unlockHint"></div>
       </div>
       <button class="primary" style="width:100%" onclick="unlock()">解锁</button>
+      <button class="ghost hidden" id="bioUnlockBtn" style="width:100%;margin-top:10px" onclick="unlockBiometric()">👆 用生物识别解锁</button>
       <div class="err" id="unlockErr"></div>
       <div class="hint" style="margin-top:16px">
         <button class="ghost" style="width:100%" onclick="confirmReset()">没有密码库 / 重置</button>
@@ -181,6 +188,8 @@
     <div class="topbar">
       <button class="icon" id="menuBtn" onclick="document.getElementById('side').classList.toggle('open')">☰</button>
       <div class="grow"></div>
+      <button class="icon" title="安全体检" onclick="openHealth()">🛡 体检</button>
+      <button class="icon" title="设置" onclick="openSettings()">⚙</button>
       <button class="primary" onclick="openEditor()">+ 新建</button>
       <button class="icon" title="锁定" onclick="lock()">🔒 锁定</button>
     </div>
@@ -207,23 +216,39 @@ const b64 = {
   dec: s => Uint8Array.from(atob(s), c => c.charCodeAt(0)),
 };
 
-let CRYPTO_KEY = null;     // CryptoKey, lives in memory only
+let DEK = null;            // Data-Encryption-Key (AES-GCM), lives in memory only
 let VAULT = null;          // { entries:[...] }
 let activeCat = "全部";
 let idleTimer = null;
 const IDLE_MS = 5 * 60 * 1000; // auto-lock after 5 min idle
 
-/* ---------- key derivation & crypto ---------- */
-async function deriveKey(password, salt){
+/* ---------- crypto: DEK model ----------
+   The vault is encrypted with a random Data-Encryption-Key (DEK).
+   The DEK is wrapped by a Key-Encryption-Key (KEK) derived from the master
+   password (PBKDF2), and OPTIONALLY also wrapped by a key derived from a
+   WebAuthn passkey (PRF). Either factor can unlock the same vault. */
+async function deriveKEK(password, salt, iter){
   const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
-    { name:"PBKDF2", salt, iterations:PBKDF2_ITER, hash:"SHA-256" },
+    { name:"PBKDF2", salt, iterations:iter, hash:"SHA-256" },
     base, { name:"AES-GCM", length:256 }, false, ["encrypt","decrypt"]);
+}
+async function newDEK(){
+  return crypto.subtle.generateKey({name:"AES-GCM", length:256}, true, ["encrypt","decrypt"]);
+}
+async function wrapDEK(kek){
+  const raw = await crypto.subtle.exportKey("raw", DEK);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, kek, raw);
+  return { wiv:b64.enc(iv), wct:b64.enc(ct) };
+}
+async function unwrapDEK(w, kek){
+  const raw = await crypto.subtle.decrypt({name:"AES-GCM", iv:b64.dec(w.wiv)}, kek, b64.dec(w.wct));
+  return crypto.subtle.importKey("raw", raw, {name:"AES-GCM", length:256}, true, ["encrypt","decrypt"]);
 }
 async function encryptVault(){
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const data = enc.encode(JSON.stringify(VAULT));
-  const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, CRYPTO_KEY, data);
+  const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, DEK, enc.encode(JSON.stringify(VAULT)));
   const meta = JSON.parse(localStorage.getItem(KEY_STORE));
   meta.iv = b64.enc(iv); meta.ct = b64.enc(ct);
   localStorage.setItem(KEY_STORE, JSON.stringify(meta));
@@ -235,9 +260,12 @@ function boot(){
   const meta = localStorage.getItem(KEY_STORE);
   if(meta){
     document.getElementById("unlockForm").classList.remove("hidden");
-    const h = JSON.parse(meta).hint;
-    document.getElementById("unlockHint").textContent = h ? "提示：" + h : "";
-    document.getElementById("unlockPw").focus();
+    const m = JSON.parse(meta);
+    document.getElementById("unlockHint").textContent = m.hint ? "提示：" + m.hint : "";
+    const bioBtn = document.getElementById("bioUnlockBtn");
+    bioBtn.classList.toggle("hidden", !m.wa);
+    if(m.wa) unlockBiometric();           // auto-prompt biometric if enabled
+    else document.getElementById("unlockPw").focus();
   } else {
     document.getElementById("setupForm").classList.remove("hidden");
     document.getElementById("newPw").focus();
@@ -251,12 +279,14 @@ async function createVault(){
   if(p1.length < 8){ err.textContent = "主密码至少 8 位。"; return; }
   if(p1 !== p2){ err.textContent = "两次输入不一致。"; return; }
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  CRYPTO_KEY = await deriveKey(p1, salt);
-  VAULT = { entries: [] };
+  const kek = await deriveKEK(p1, salt, PBKDF2_ITER);
+  DEK = await newDEK();
+  const pw = await wrapDEK(kek);
   localStorage.setItem(KEY_STORE, JSON.stringify({
-    v:1, salt:b64.enc(salt), iter:PBKDF2_ITER,
-    hint:document.getElementById("hint").value.trim()
+    v:2, hint:document.getElementById("hint").value.trim(),
+    pw:{ salt:b64.enc(salt), iter:PBKDF2_ITER, ...pw }
   }));
+  VAULT = { entries: [] };
   await save();
   enterApp();
 }
@@ -267,17 +297,112 @@ async function unlock(){
   err.textContent = "解锁中…";
   try{
     const meta = JSON.parse(localStorage.getItem(KEY_STORE));
-    const key = await deriveKey(pw, b64.dec(meta.salt));
-    const pt = await crypto.subtle.decrypt(
-      {name:"AES-GCM", iv:b64.dec(meta.iv)}, key, b64.dec(meta.ct));
-    CRYPTO_KEY = key;
-    VAULT = JSON.parse(dec.decode(pt));
+    if(meta.v >= 2 && meta.pw){
+      // v2: derive KEK, unwrap DEK, decrypt vault
+      const kek = await deriveKEK(pw, b64.dec(meta.pw.salt), meta.pw.iter);
+      DEK = await unwrapDEK(meta.pw, kek);
+      const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv:b64.dec(meta.iv)}, DEK, b64.dec(meta.ct));
+      VAULT = JSON.parse(dec.decode(pt));
+    } else {
+      // v1 legacy: key derived directly encrypts the vault — decrypt then migrate
+      const key = await deriveKEK(pw, b64.dec(meta.salt), meta.iter||PBKDF2_ITER);
+      const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv:b64.dec(meta.iv)}, key, b64.dec(meta.ct));
+      VAULT = JSON.parse(dec.decode(pt));
+      DEK = await newDEK();
+      await migrateToV2(pw, meta.hint);
+    }
     document.getElementById("unlockPw").value = "";
     err.textContent = "";
     enterApp();
   }catch(e){
     err.textContent = "主密码错误，无法解锁。";
   }
+}
+
+/* migrate a legacy v1 vault to the v2 DEK model (transparent, on unlock) */
+async function migrateToV2(password, hint){
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const kek = await deriveKEK(password, salt, PBKDF2_ITER);
+  const pw = await wrapDEK(kek);
+  localStorage.setItem(KEY_STORE, JSON.stringify({
+    v:2, hint:hint||"", pw:{ salt:b64.enc(salt), iter:PBKDF2_ITER, ...pw }
+  }));
+  await save(); // re-encrypt vault under the new DEK
+}
+
+/* ---------- WebAuthn biometric unlock (Touch ID / Windows Hello / Face) ----------
+   Uses the passkey PRF extension to derive a stable secret from the
+   authenticator, which wraps the DEK. The secret never leaves the device and
+   is gated by the OS biometric / PIN. Requires https (or localhost). */
+async function biometricSupported(){
+  if(!window.PublicKeyCredential || !navigator.credentials) return false;
+  try{ return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); }
+  catch(_){ return false; }
+}
+async function hkdfKey(secret){
+  const base = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name:"HKDF", hash:"SHA-256", salt:new Uint8Array(0), info:enc.encode("p0sswd-webauthn-prf") },
+    base, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
+}
+async function prfSecret(rawId, salt){
+  const assertion = await navigator.credentials.get({ publicKey:{
+    challenge: crypto.getRandomValues(new Uint8Array(32)),
+    allowCredentials: [{ type:"public-key", id: rawId }],
+    userVerification: "required",
+    timeout: 60000,
+    extensions: { prf: { eval: { first: salt } } },
+  }});
+  const ext = assertion.getClientExtensionResults();
+  const first = ext && ext.prf && ext.prf.results && ext.prf.results.first;
+  return first ? new Uint8Array(first) : null;
+}
+async function enableBiometric(){
+  if(!DEK){ toast("请先解锁密码库"); return; }
+  if(!await biometricSupported()){ toast("此设备不支持平台生物识别"); return; }
+  try{
+    const cred = await navigator.credentials.create({ publicKey:{
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rp: { name:"P0sswd", id: location.hostname },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name:"p0sswd-vault", displayName:"P0sswd Vault" },
+      pubKeyCredParams: [{type:"public-key",alg:-7},{type:"public-key",alg:-257}],
+      authenticatorSelection: { authenticatorAttachment:"platform", residentKey:"required", userVerification:"required" },
+      timeout: 60000,
+      extensions: { prf: {} },
+    }});
+    const salt = crypto.getRandomValues(new Uint8Array(32));
+    const secret = await prfSecret(cred.rawId, salt);
+    if(!secret){ toast("此浏览器/设备不支持 PRF，无法启用指纹解锁"); return; }
+    const kek = await hkdfKey(secret);
+    const w = await wrapDEK(kek);
+    const meta = JSON.parse(localStorage.getItem(KEY_STORE));
+    meta.wa = { credId:b64.enc(cred.rawId), salt:b64.enc(salt), ...w };
+    localStorage.setItem(KEY_STORE, JSON.stringify(meta));
+    toast("已启用生物识别解锁");
+    closeModal();
+  }catch(e){ toast("启用失败：" + (e.name||e.message||"已取消")); }
+}
+function disableBiometric(){
+  const meta = JSON.parse(localStorage.getItem(KEY_STORE));
+  delete meta.wa;
+  localStorage.setItem(KEY_STORE, JSON.stringify(meta));
+  toast("已关闭生物识别解锁"); closeModal();
+}
+async function unlockBiometric(){
+  const err = document.getElementById("unlockErr");
+  try{
+    const meta = JSON.parse(localStorage.getItem(KEY_STORE));
+    if(!meta.wa){ toast("尚未启用生物识别"); return; }
+    err.textContent = "等待生物识别…";
+    const secret = await prfSecret(b64.dec(meta.wa.credId), b64.dec(meta.wa.salt));
+    if(!secret){ err.textContent = "生物识别不可用，请用主密码。"; return; }
+    const kek = await hkdfKey(secret);
+    DEK = await unwrapDEK(meta.wa, kek);
+    const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv:b64.dec(meta.iv)}, DEK, b64.dec(meta.ct));
+    VAULT = JSON.parse(dec.decode(pt));
+    err.textContent = "";
+    enterApp();
+  }catch(e){ err.textContent = "生物识别解锁失败，请用主密码。"; }
 }
 
 function confirmReset(){
@@ -288,7 +413,7 @@ function confirmReset(){
 }
 
 function lock(){
-  CRYPTO_KEY = null; VAULT = null;
+  DEK = null; VAULT = null;
   clearTimeout(idleTimer);
   document.getElementById("app").classList.add("hidden");
   document.getElementById("gate").classList.remove("hidden");
@@ -308,10 +433,10 @@ function enterApp(){
 /* ---------- idle auto-lock ---------- */
 function resetIdle(){
   clearTimeout(idleTimer);
-  if(CRYPTO_KEY) idleTimer = setTimeout(()=>{ toast("已自动锁定"); lock(); }, IDLE_MS);
+  if(DEK) idleTimer = setTimeout(()=>{ toast("已自动锁定"); lock(); }, IDLE_MS);
 }
 ["mousemove","keydown","click","touchstart"].forEach(ev =>
-  document.addEventListener(ev, ()=>{ if(CRYPTO_KEY) resetIdle(); }, {passive:true}));
+  document.addEventListener(ev, ()=>{ if(DEK) resetIdle(); }, {passive:true}));
 
 /* ---------- rendering ---------- */
 const CATS = ["全部","网站","App","银行/金融","邮箱","社交","工作","Wi-Fi","其它"];
@@ -553,6 +678,59 @@ async function copyText(text, msg){
   }catch(e){ toast("复制失败，请手动复制"); }
 }
 function quickCopy(i){ copyText(VAULT.entries[i].password, "已复制密码"); }
+
+/* ---------- security health report (offline only) ---------- */
+function hrow(i){ const e=VAULT.entries[i];
+  return `<div class="hr" onclick="closeModal();openDetail(${i})">
+    <span class="avatar" style="width:26px;height:26px;font-size:11px;border-radius:7px;background:${colorFor(e.title)}">${esc((e.title[0]||'?').toUpperCase())}</span>
+    <span>${esc(e.title)}</span><span class="hru">${esc(e.username||'')}</span></div>`; }
+function openHealth(){
+  const E = VAULT.entries;
+  if(!E.length){ modal('<h3>安全体检</h3><div class="empty">还没有条目</div><div class="row" style="margin-top:16px"><button class="ghost" onclick="closeModal()">关闭</button></div>'); return; }
+  const map={};
+  E.forEach((e,i)=>{ if(e.password) (map[e.password]=map[e.password]||[]).push(i); });
+  const reusedIdx = [...new Set(Object.values(map).filter(a=>a.length>1).flat())];
+  const weak = E.map((e,i)=>({e,i})).filter(({e})=> e.password && strength(e.password)<50);
+  const old  = E.map((e,i)=>({e,i})).filter(({e})=> e.updated && (Date.now()-e.updated)>365*864e5);
+  const sens=/银行|金融|邮箱|工作|社交/;
+  const no2fa= E.map((e,i)=>({e,i})).filter(({e})=> !e.totp && sens.test(e.cat));
+  const score = Math.max(0, Math.min(100, Math.round(100 - (weak.length*12 + reusedIdx.length*10 + old.length*4 + no2fa.length*3))));
+  const col = score>=80?'var(--accent2)': score>=50?'var(--warn)':'var(--danger)';
+  const grp=(title,arr,desc)=> arr.length? `<div class="hgroup"><h4>${title} <span style="color:var(--muted)">${arr.length}</span></h4>
+    <div class="hint">${desc}</div>${arr.map(x=>hrow(typeof x==='number'?x:x.i)).join("")}</div>` : "";
+  const clean = !weak.length && !reusedIdx.length && !old.length && !no2fa.length;
+  modal(`<h3>安全体检</h3>
+    <div class="hscore" style="color:${col}">${score}<span style="font-size:16px;color:var(--muted)"> / 100</span></div>
+    <div class="hint" style="text-align:center">仅在本地分析，不联网。</div>
+    ${clean? '<div class="hgroup"><h4 style="color:var(--accent2)">✓ 一切良好</h4></div>' : ''}
+    ${grp("弱密码", weak, "强度偏低，建议用生成器换强密码。")}
+    ${grp("重复使用的密码", reusedIdx, "多个账号用了相同密码，一处泄露会殃及其它。")}
+    ${grp("超过一年未更新", old, "建议定期更换重要账号密码。")}
+    ${grp("敏感账号缺少两步验证", no2fa, "银行/邮箱/工作等建议开启 2FA。")}
+    <div class="row" style="margin-top:20px"><button class="ghost" onclick="closeModal()">关闭</button></div>
+  `);
+}
+
+/* ---------- settings (biometric, about) ---------- */
+async function openSettings(){
+  const meta = JSON.parse(localStorage.getItem(KEY_STORE));
+  const sup = await biometricSupported();
+  const on = !!meta.wa;
+  modal(`<h3>设置</h3>
+    <div class="k">生物识别解锁</div>
+    <div class="hint">用 Touch ID / Windows Hello / 面容 解锁，免输主密码。密钥由系统生物识别保护，主密码仍可随时使用。</div>
+    <div style="margin-top:10px">
+      ${!sup ? '<div class="err">此设备/浏览器不支持平台生物识别（需 https + 受支持的系统）。</div>'
+        : on ? '<button class="danger" onclick="disableBiometric()">关闭生物识别解锁</button>'
+             : '<button class="primary" onclick="enableBiometric()">启用生物识别解锁</button>'}
+    </div>
+    <div class="k" style="margin-top:20px">自动锁定</div>
+    <div class="hint">闲置 5 分钟自动锁定并清空内存（已启用）。</div>
+    <div class="k" style="margin-top:20px">关于</div>
+    <div class="hint">P0sswd · 零知识本地密码库 · AES-256-GCM + PBKDF2-SHA256 (600k)</div>
+    <div class="row" style="margin-top:20px"><button class="ghost" onclick="closeModal()">关闭</button></div>
+  `);
+}
 
 /* ---------- export / import ---------- */
 function exportVault(){

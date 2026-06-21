@@ -33,8 +33,22 @@ python3 -m http.server 8777
 - 分类 + 实时搜索
 - 内置强随机密码生成器（`crypto.getRandomValues`）
 - 密码强度（熵）评估
+- **两步验证 / TOTP**：存 2FA 密钥，实时显示动态码（RFC 6238）
+- **生物识别解锁**：Touch ID / Windows Hello / 面容（WebAuthn PRF，免输主密码）
+- **安全体检**：离线检测弱密码 / 重复密码 / 过期 / 缺 2FA，给出评分
 - 加密备份的导入 / 导出
 - 响应式，支持手机 / 桌面，深浅色自适应
+
+## 五端一套代码
+
+| 端 | 入口 |
+|---|---|
+| Web | 直接打开网址 |
+| iOS / Android | 浏览器「添加到主屏幕」装成 App |
+| Windows | PWA 安装，或原生安装包 → [windows/](windows/) |
+| 浏览器扩展（自动填充） | [extension/](extension/) |
+
+> 桌面壳与扩展都复用根目录的同一份 web 应用与同一套加密格式。
 
 ## ⚠️ 重要
 

@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "P0sswd 自动填充",
+  "version": "1.0.0",
+  "description": "用 P0sswd 密码库自动填充账号密码。本地解密、零知识，密码库不出本机。",
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": { "48": "icon-48.png", "128": "icon-128.png" }
+  },
+  "icons": { "48": "icon-48.png", "128": "icon-128.png" },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://*/*", "https://*/*"]
+}

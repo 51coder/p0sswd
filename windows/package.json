@@ -1,0 +1,16 @@
+{
+  "name": "p0sswd-desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "P0sswd Windows 客户端 (Tauri)",
+  "scripts": {
+    "sync": "node sync-assets.js",
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icon": "tauri icon ../icon-512.png"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

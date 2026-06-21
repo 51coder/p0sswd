@@ -1,0 +1,44 @@
+name: Build Windows client
+
+# Produces the P0sswd Windows installer (.msi / .exe) on a Windows runner.
+# Trigger manually, or on a version tag like v1.0.0.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Tauri CLI deps
+        working-directory: windows
+        run: npm install
+
+      - name: Generate icons (from icon-512.png)
+        working-directory: windows
+        run: npm run icon
+
+      - name: Build installer
+        uses: tauri-apps/tauri-action@v0
+        with:
+          projectPath: windows
+          tagName: ${{ github.ref_name }}
+          releaseName: "P0sswd ${{ github.ref_name }}"
+          releaseDraft: true
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: p0sswd-windows
+          path: |
+            windows/src-tauri/target/release/bundle/msi/*.msi
+            windows/src-tauri/target/release/bundle/nsis/*.exe
