@@ -1,0 +1,7 @@
+# Local backups of the vault — NEVER commit these
+*backup*.json
+p0sswd-backup-*.json
+
+# OS / editor cruft
+.DS_Store
+*.log

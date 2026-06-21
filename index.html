@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>P0sswd · 安全密码库</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2a2f3a;
+    --txt:#e7eaf0; --muted:#8b93a7; --accent:#5b8cff; --accent2:#3ad6a0;
+    --danger:#ff5b6e; --warn:#ffcb5b; --radius:14px; --shadow:0 10px 30px rgba(0,0,0,.35);
+  }
+  @media (prefers-color-scheme: light){
+    :root{ --bg:#f4f6fb; --panel:#fff; --panel2:#f0f2f8; --line:#e2e6ef;
+      --txt:#1a1d26; --muted:#69708a; --shadow:0 10px 30px rgba(20,30,60,.08); }
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased}
+  button{font:inherit;cursor:pointer;border:none;border-radius:10px;padding:10px 14px;
+    background:var(--panel2);color:var(--txt);transition:.15s}
+  button:hover{filter:brightness(1.12)}
+  button.primary{background:var(--accent);color:#fff;font-weight:600}
+  button.ghost{background:transparent;border:1px solid var(--line)}
+  button.danger{background:transparent;border:1px solid var(--danger);color:var(--danger)}
+  button.icon{padding:8px 10px;background:transparent;border:1px solid var(--line)}
+  input,textarea,select{font:inherit;width:100%;padding:11px 12px;border-radius:10px;
+    border:1px solid var(--line);background:var(--bg);color:var(--txt);outline:none}
+  input:focus,textarea:focus{border-color:var(--accent)}
+  label{display:block;font-size:12px;color:var(--muted);margin:0 0 6px 2px}
+  .field{margin-bottom:14px}
+  .row{display:flex;gap:8px}
+  .row > *{flex:1}
+  .hidden{display:none!important}
+  .center{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:28px;width:100%;max-width:400px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:22px;letter-spacing:.5px}
+  .brand .dot{width:14px;height:14px;border-radius:50%;
+    background:linear-gradient(135deg,var(--accent),var(--accent2))}
+  .sub{color:var(--muted);font-size:13px;margin:6px 0 22px}
+  .hint{font-size:12px;color:var(--muted);margin-top:8px}
+  .err{color:var(--danger);font-size:13px;margin-top:10px;min-height:18px}
+
+  /* App layout */
+  .app{display:grid;grid-template-columns:300px 1fr;height:100vh}
+  .side{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column}
+  .side-top{padding:16px;border-bottom:1px solid var(--line)}
+  .search{margin-top:12px}
+  .cats{padding:8px;overflow:auto;flex:1}
+  .cat{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;
+    border-radius:9px;color:var(--muted);cursor:pointer;font-size:14px}
+  .cat:hover{background:var(--panel2)}
+  .cat.active{background:var(--panel2);color:var(--txt);font-weight:600}
+  .cat .n{font-size:12px;background:var(--bg);border:1px solid var(--line);
+    border-radius:20px;padding:1px 8px}
+  .side-bot{padding:12px;border-top:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap}
+  .main{display:flex;flex-direction:column;overflow:hidden}
+  .topbar{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+  .topbar .grow{flex:1}
+  .list{overflow:auto;padding:10px 14px;display:grid;gap:8px;align-content:start}
+  .item{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:12px 14px;display:flex;align-items:center;gap:12px;cursor:pointer}
+  .item:hover{border-color:var(--accent)}
+  .avatar{width:38px;height:38px;border-radius:9px;flex:none;display:grid;place-items:center;
+    font-weight:700;color:#fff;font-size:15px}
+  .item .meta{flex:1;min-width:0}
+  .item .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .item .u{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .empty{color:var(--muted);text-align:center;padding:60px 20px}
+
+  /* Modal */
+  .scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;
+    justify-content:center;padding:20px;z-index:50}
+  .modal{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);width:100%;max-width:480px;max-height:90vh;overflow:auto;padding:22px}
+  .modal h3{margin:0 0 16px}
+  .pwbox{position:relative}
+  .pwbox input{padding-right:84px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .pwbox .acts{position:absolute;right:6px;top:6px;display:flex;gap:4px}
+  .pwbox .acts button{padding:6px 8px;font-size:12px}
+  .meter{height:6px;border-radius:6px;background:var(--line);margin-top:8px;overflow:hidden}
+  .meter > i{display:block;height:100%;width:0;transition:.3s}
+  .gen{background:var(--panel2);border-radius:12px;padding:14px;margin-top:6px}
+  .gen .out{font-family:ui-monospace,monospace;word-break:break-all;background:var(--bg);
+    border:1px solid var(--line);border-radius:9px;padding:10px;min-height:42px;margin-bottom:10px}
+  .gen .ctrl{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);margin-bottom:8px}
+  .gen input[type=range]{flex:1}
+  .chk{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+  .chk label{display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer}
+  .chk input{width:auto}
+  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--txt);
+    color:var(--bg);padding:10px 18px;border-radius:30px;font-size:14px;z-index:99;font-weight:600;
+    opacity:0;transition:.25s;pointer-events:none}
+  .toast.show{opacity:1}
+  .detail .k{font-size:12px;color:var(--muted);margin:14px 0 4px}
+  .detail .v{display:flex;align-items:center;gap:8px;word-break:break-all}
+  .detail .v code{font-family:ui-monospace,monospace}
+  a{color:var(--accent)}
+  @media (max-width:720px){
+    .app{grid-template-columns:1fr}
+    .side{position:fixed;inset:0 40% 0 0;z-index:20;transform:translateX(-100%);transition:.2s}
+    .side.open{transform:none}
+  }
+</style>
+</head>
+<body>
+
+<!-- ===== Lock / Setup screen ===== -->
+<div id="gate" class="center">
+  <div class="card">
+    <div class="brand"><span class="dot"></span> P0sswd</div>
+    <div class="sub" id="gateSub">本地加密密码库 · 数据只留在你的设备</div>
+
+    <div id="setupForm" class="hidden">
+      <div class="field">
+        <label>创建主密码（请牢记，无法找回）</label>
+        <input id="newPw" type="password" autocomplete="new-password" placeholder="至少 8 位，建议用一句话">
+        <div class="meter"><i id="setupMeter"></i></div>
+      </div>
+      <div class="field">
+        <label>再次输入主密码</label>
+        <input id="newPw2" type="password" autocomplete="new-password" placeholder="确认主密码">
+      </div>
+      <div class="field">
+        <label>密码提示（可选，存明文，别写真答案）</label>
+        <input id="hint" type="text" placeholder="例如：那首老歌的第一句">
+      </div>
+      <button class="primary" style="width:100%" onclick="createVault()">创建密码库</button>
+      <div class="err" id="setupErr"></div>
+      <div class="hint">主密码用于加密整个密码库。我们不保存它，也无法重置——忘记即数据永久丢失。</div>
+    </div>
+
+    <div id="unlockForm" class="hidden">
+      <div class="field">
+        <label>主密码</label>
+        <input id="unlockPw" type="password" autocomplete="current-password" placeholder="输入主密码解锁" onkeydown="if(event.key==='Enter')unlock()">
+        <div class="hint" id="unlockHint"></div>
+      </div>
+      <button class="primary" style="width:100%" onclick="unlock()">解锁</button>
+      <div class="err" id="unlockErr"></div>
+      <div class="hint" style="margin-top:16px">
+        <button class="ghost" style="width:100%" onclick="confirmReset()">没有密码库 / 重置</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Main app ===== -->
+<div id="app" class="app hidden">
+  <aside class="side" id="side">
+    <div class="side-top">
+      <div class="brand" style="font-size:18px"><span class="dot"></span> P0sswd</div>
+      <input class="search" id="search" placeholder="搜索…" oninput="render()">
+    </div>
+    <div class="cats" id="cats"></div>
+    <div class="side-bot">
+      <button class="ghost" onclick="exportVault()">导出备份</button>
+      <button class="ghost" onclick="document.getElementById('importFile').click()">导入</button>
+      <input type="file" id="importFile" class="hidden" accept=".json" onchange="importVault(this)">
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <button class="icon" id="menuBtn" onclick="document.getElementById('side').classList.toggle('open')">☰</button>
+      <div class="grow"></div>
+      <button class="primary" onclick="openEditor()">+ 新建</button>
+      <button class="icon" title="锁定" onclick="lock()">🔒 锁定</button>
+    </div>
+    <div class="list" id="list"></div>
+  </main>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+"use strict";
+/* ===========================================================
+   P0sswd — zero-knowledge local password vault
+   - PBKDF2-SHA256 (600k) -> AES-256-GCM
+   - Plaintext never persisted; only an encrypted blob in localStorage
+   =========================================================== */
+
+const KEY_STORE = "p0sswd.vault.v1";
+const PBKDF2_ITER = 600000;
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const b64 = {
+  enc: a => btoa(String.fromCharCode(...new Uint8Array(a))),
+  dec: s => Uint8Array.from(atob(s), c => c.charCodeAt(0)),
+};
+
+let CRYPTO_KEY = null;     // CryptoKey, lives in memory only
+let VAULT = null;          // { entries:[...] }
+let activeCat = "全部";
+let idleTimer = null;
+const IDLE_MS = 5 * 60 * 1000; // auto-lock after 5 min idle
+
+/* ---------- key derivation & crypto ---------- */
+async function deriveKey(password, salt){
+  const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name:"PBKDF2", salt, iterations:PBKDF2_ITER, hash:"SHA-256" },
+    base, { name:"AES-GCM", length:256 }, false, ["encrypt","decrypt"]);
+}
+async function encryptVault(){
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = enc.encode(JSON.stringify(VAULT));
+  const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, CRYPTO_KEY, data);
+  const meta = JSON.parse(localStorage.getItem(KEY_STORE));
+  meta.iv = b64.enc(iv); meta.ct = b64.enc(ct);
+  localStorage.setItem(KEY_STORE, JSON.stringify(meta));
+}
+async function save(){ await encryptVault(); }
+
+/* ---------- gate (setup / unlock) ---------- */
+function boot(){
+  const meta = localStorage.getItem(KEY_STORE);
+  if(meta){
+    document.getElementById("unlockForm").classList.remove("hidden");
+    const h = JSON.parse(meta).hint;
+    document.getElementById("unlockHint").textContent = h ? "提示：" + h : "";
+    document.getElementById("unlockPw").focus();
+  } else {
+    document.getElementById("setupForm").classList.remove("hidden");
+    document.getElementById("newPw").focus();
+  }
+}
+
+async function createVault(){
+  const p1 = document.getElementById("newPw").value;
+  const p2 = document.getElementById("newPw2").value;
+  const err = document.getElementById("setupErr");
+  if(p1.length < 8){ err.textContent = "主密码至少 8 位。"; return; }
+  if(p1 !== p2){ err.textContent = "两次输入不一致。"; return; }
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  CRYPTO_KEY = await deriveKey(p1, salt);
+  VAULT = { entries: [] };
+  localStorage.setItem(KEY_STORE, JSON.stringify({
+    v:1, salt:b64.enc(salt), iter:PBKDF2_ITER,
+    hint:document.getElementById("hint").value.trim()
+  }));
+  await save();
+  enterApp();
+}
+
+async function unlock(){
+  const pw = document.getElementById("unlockPw").value;
+  const err = document.getElementById("unlockErr");
+  err.textContent = "解锁中…";
+  try{
+    const meta = JSON.parse(localStorage.getItem(KEY_STORE));
+    const key = await deriveKey(pw, b64.dec(meta.salt));
+    const pt = await crypto.subtle.decrypt(
+      {name:"AES-GCM", iv:b64.dec(meta.iv)}, key, b64.dec(meta.ct));
+    CRYPTO_KEY = key;
+    VAULT = JSON.parse(dec.decode(pt));
+    document.getElementById("unlockPw").value = "";
+    err.textContent = "";
+    enterApp();
+  }catch(e){
+    err.textContent = "主密码错误，无法解锁。";
+  }
+}
+
+function confirmReset(){
+  if(confirm("重置会永久删除本设备上的整个密码库，且无法恢复。确定吗？")){
+    localStorage.removeItem(KEY_STORE);
+    location.reload();
+  }
+}
+
+function lock(){
+  CRYPTO_KEY = null; VAULT = null;
+  clearTimeout(idleTimer);
+  document.getElementById("app").classList.add("hidden");
+  document.getElementById("gate").classList.remove("hidden");
+  document.getElementById("setupForm").classList.add("hidden");
+  document.getElementById("unlockForm").classList.add("hidden");
+  boot();
+}
+
+function enterApp(){
+  document.getElementById("gate").classList.add("hidden");
+  document.getElementById("app").classList.remove("hidden");
+  activeCat = "全部";
+  render();
+  resetIdle();
+}
+
+/* ---------- idle auto-lock ---------- */
+function resetIdle(){
+  clearTimeout(idleTimer);
+  if(CRYPTO_KEY) idleTimer = setTimeout(()=>{ toast("已自动锁定"); lock(); }, IDLE_MS);
+}
+["mousemove","keydown","click","touchstart"].forEach(ev =>
+  document.addEventListener(ev, ()=>{ if(CRYPTO_KEY) resetIdle(); }, {passive:true}));
+
+/* ---------- rendering ---------- */
+const CATS = ["全部","网站","App","银行/金融","邮箱","社交","工作","Wi-Fi","其它"];
+function colorFor(s){
+  let h=0; for(const c of s) h=(h*31+c.charCodeAt(0))%360;
+  return `hsl(${h} 60% 45%)`;
+}
+function counts(){
+  const m = {"全部": VAULT.entries.length};
+  for(const c of CATS.slice(1)) m[c]=0;
+  for(const e of VAULT.entries) m[e.cat] = (m[e.cat]||0)+1;
+  return m;
+}
+function render(){
+  // categories
+  const cnt = counts();
+  document.getElementById("cats").innerHTML = CATS.map(c =>
+    `<div class="cat ${c===activeCat?'active':''}" onclick="setCat('${c}')">
+       <span>${c}</span><span class="n">${cnt[c]||0}</span></div>`).join("");
+  // list
+  const q = document.getElementById("search").value.trim().toLowerCase();
+  let rows = VAULT.entries.map((e,i)=>({e,i}))
+    .filter(({e}) => activeCat==="全部" || e.cat===activeCat)
+    .filter(({e}) => !q || (e.title+e.username+e.url+(e.notes||"")).toLowerCase().includes(q))
+    .sort((a,b)=> a.e.title.localeCompare(b.e.title,'zh'));
+  const list = document.getElementById("list");
+  if(!rows.length){
+    list.innerHTML = `<div class="empty">${VAULT.entries.length? "没有匹配的条目" : "还没有条目，点右上角「+ 新建」添加第一个账号"}</div>`;
+    return;
+  }
+  list.innerHTML = rows.map(({e,i}) =>
+    `<div class="item" onclick="openDetail(${i})">
+       <div class="avatar" style="background:${colorFor(e.title)}">${(e.title[0]||'?').toUpperCase()}</div>
+       <div class="meta"><div class="t">${esc(e.title)}</div><div class="u">${esc(e.username||e.url||'')}</div></div>
+       <button class="icon" onclick="event.stopPropagation();quickCopy(${i})">复制密码</button>
+     </div>`).join("");
+}
+function setCat(c){ activeCat=c; document.getElementById("side").classList.remove("open"); render(); }
+function esc(s){ return (s||"").replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+/* ---------- detail view ---------- */
+function openDetail(i){
+  const e = VAULT.entries[i];
+  modal(`
+    <h3>${esc(e.title)}</h3>
+    <div class="detail">
+      ${field("用户名 / 账号", e.username)}
+      <div class="k">密码</div>
+      <div class="v"><code id="dpw">••••••••</code>
+        <button class="icon" onclick="togglePw(${i})" id="dpwBtn">显示</button>
+        <button class="icon" onclick="copyText(decode(VAULT.entries[${i}].password),'已复制密码')">复制</button>
+      </div>
+      ${e.url?`<div class="k">网址</div><div class="v"><a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.url)}</a></div>`:""}
+      ${e.notes?`<div class="k">备注</div><div class="v">${esc(e.notes)}</div>`:""}
+      <div class="k">分类</div><div class="v">${esc(e.cat)}</div>
+    </div>
+    <div class="row" style="margin-top:22px">
+      <button class="ghost" onclick="openEditor(${i})">编辑</button>
+      <button class="danger" onclick="del(${i})">删除</button>
+    </div>
+  `);
+}
+function field(k,v){ return v?`<div class="k">${k}</div><div class="v"><code>${esc(v)}</code>
+  <button class="icon" onclick="copyText(${JSON.stringify(v)},'已复制')">复制</button></div>`:""; }
+function decode(s){ return s; } // passwords stored plain inside the already-encrypted vault
+function togglePw(i){
+  const el=document.getElementById("dpw"), btn=document.getElementById("dpwBtn");
+  if(el.dataset.shown){ el.textContent="••••••••"; delete el.dataset.shown; btn.textContent="显示"; }
+  else{ el.textContent=VAULT.entries[i].password; el.dataset.shown="1"; btn.textContent="隐藏"; }
+}
+
+/* ---------- editor ---------- */
+function openEditor(i){
+  const e = (i!=null) ? VAULT.entries[i] : {title:"",username:"",password:"",url:"",notes:"",cat:"网站"};
+  modal(`
+    <h3>${i!=null?"编辑条目":"新建条目"}</h3>
+    <div class="field"><label>名称 *</label><input id="f_title" value="${esc(e.title)}" placeholder="例如：GitHub"></div>
+    <div class="field"><label>用户名 / 账号</label><input id="f_user" value="${esc(e.username)}" placeholder="邮箱 / 用户名 / 卡号"></div>
+    <div class="field"><label>密码</label>
+      <div class="pwbox"><input id="f_pw" type="password" value="${esc(e.password)}">
+        <div class="acts">
+          <button class="icon" onclick="const p=document.getElementById('f_pw');p.type=p.type==='password'?'text':'password'">👁</button>
+          <button class="icon" onclick="document.getElementById('genBox').classList.toggle('hidden')">生成</button>
+        </div>
+      </div>
+      <div class="meter"><i id="editMeter"></i></div>
+      <div id="genBox" class="gen hidden">
+        <div class="out" id="genOut">点击下方「生成」</div>
+        <div class="ctrl">长度 <span id="lenLbl">20</span>
+          <input type="range" id="genLen" min="8" max="64" value="20" oninput="document.getElementById('lenLbl').textContent=this.value"></div>
+        <div class="chk">
+          <label><input type="checkbox" id="g_up" checked>大写</label>
+          <label><input type="checkbox" id="g_lo" checked>小写</label>
+          <label><input type="checkbox" id="g_num" checked>数字</label>
+          <label><input type="checkbox" id="g_sym" checked>符号</label>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="ghost" onclick="genPw()">生成</button>
+          <button class="primary" onclick="usePw()">使用</button>
+        </div>
+      </div>
+    </div>
+    <div class="field"><label>网址</label><input id="f_url" value="${esc(e.url)}" placeholder="https://"></div>
+    <div class="field"><label>分类</label><select id="f_cat">
+      ${CATS.slice(1).map(c=>`<option ${c===e.cat?'selected':''}>${c}</option>`).join("")}</select></div>
+    <div class="field"><label>备注</label><textarea id="f_notes" rows="3" placeholder="可选">${esc(e.notes)}</textarea></div>
+    <div class="row" style="margin-top:6px">
+      <button class="ghost" onclick="closeModal()">取消</button>
+      <button class="primary" onclick="saveEntry(${i==null?null:i})">保存</button>
+    </div>
+  `);
+  const pw = document.getElementById("f_pw");
+  const upd = ()=>meter(document.getElementById("editMeter"), pw.value);
+  pw.addEventListener("input", upd); upd();
+}
+async function saveEntry(i){
+  const e = {
+    title: document.getElementById("f_title").value.trim(),
+    username: document.getElementById("f_user").value.trim(),
+    password: document.getElementById("f_pw").value,
+    url: document.getElementById("f_url").value.trim(),
+    cat: document.getElementById("f_cat").value,
+    notes: document.getElementById("f_notes").value.trim(),
+    updated: Date.now(),
+  };
+  if(!e.title){ toast("请填写名称"); return; }
+  if(i==null) VAULT.entries.push(e); else VAULT.entries[i]=e;
+  await save(); closeModal(); render(); toast("已保存");
+}
+async function del(i){
+  if(!confirm("删除「"+VAULT.entries[i].title+"」？")) return;
+  VAULT.entries.splice(i,1); await save(); closeModal(); render(); toast("已删除");
+}
+
+/* ---------- password generator ---------- */
+function genPw(){
+  const sets = [
+    [document.getElementById("g_lo").checked, "abcdefghijkmnopqrstuvwxyz"],
+    [document.getElementById("g_up").checked, "ABCDEFGHJKLMNPQRSTUVWXYZ"],
+    [document.getElementById("g_num").checked, "23456789"],
+    [document.getElementById("g_sym").checked, "!@#$%^&*-_=+?"],
+  ].filter(s=>s[0]).map(s=>s[1]);
+  if(!sets.length){ toast("至少选一种字符"); return; }
+  const len = +document.getElementById("genLen").value;
+  const all = sets.join("");
+  const pick = set => set[crypto.getRandomValues(new Uint32Array(1))[0] % set.length];
+  let out = sets.map(pick); // guarantee one of each
+  for(let i=out.length;i<len;i++) out.push(pick(all));
+  // shuffle
+  for(let i=out.length-1;i>0;i--){ const j=crypto.getRandomValues(new Uint32Array(1))[0]%(i+1); [out[i],out[j]]=[out[j],out[i]]; }
+  document.getElementById("genOut").textContent = out.join("");
+}
+function usePw(){
+  const v = document.getElementById("genOut").textContent;
+  if(!v || v.length<8) { genPw(); return usePw(); }
+  const pw = document.getElementById("f_pw");
+  pw.value = v; pw.type="text";
+  meter(document.getElementById("editMeter"), v);
+  toast("已填入生成的密码");
+}
+
+/* ---------- strength meter ---------- */
+function strength(p){
+  if(!p) return 0;
+  let pool=0;
+  if(/[a-z]/.test(p))pool+=26; if(/[A-Z]/.test(p))pool+=26;
+  if(/[0-9]/.test(p))pool+=10; if(/[^a-zA-Z0-9]/.test(p))pool+=32;
+  const bits = p.length * Math.log2(pool||1);
+  return Math.max(0, Math.min(100, Math.round(bits/1.1))); // ~110 bits = full
+}
+function meter(el,p){
+  const s=strength(p); el.style.width=s+"%";
+  el.style.background = s<35?"var(--danger)": s<70?"var(--warn)":"var(--accent2)";
+}
+document.getElementById("newPw")?.addEventListener("input", e=>meter(document.getElementById("setupMeter"), e.target.value));
+
+/* ---------- clipboard (auto-clear) ---------- */
+let clipTimer=null;
+async function copyText(text, msg){
+  try{
+    await navigator.clipboard.writeText(text);
+    toast((msg||"已复制")+" · 30 秒后自动清空");
+    clearTimeout(clipTimer);
+    clipTimer = setTimeout(async()=>{ try{ await navigator.clipboard.writeText(""); }catch(_){}}, 30000);
+  }catch(e){ toast("复制失败，请手动复制"); }
+}
+function quickCopy(i){ copyText(VAULT.entries[i].password, "已复制密码"); }
+
+/* ---------- export / import ---------- */
+function exportVault(){
+  // exports the ENCRYPTED blob only — safe to store anywhere
+  const blob = new Blob([localStorage.getItem(KEY_STORE)], {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "p0sswd-backup-"+new Date().toISOString().slice(0,10)+".json";
+  a.click(); URL.revokeObjectURL(a.href);
+  toast("已导出加密备份（需主密码才能解锁）");
+}
+function importVault(input){
+  const f = input.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try{
+      const meta = JSON.parse(r.result);
+      if(!meta.salt || !meta.ct) throw 0;
+      if(!confirm("导入将覆盖当前密码库，并需要备份对应的主密码。继续？")) return;
+      localStorage.setItem(KEY_STORE, r.result);
+      toast("导入成功，请用备份的主密码解锁"); lock();
+    }catch(e){ toast("文件无效"); }
+  };
+  r.readAsText(f);
+  input.value="";
+}
+
+/* ---------- modal & toast ---------- */
+function modal(html){
+  closeModal();
+  const s=document.createElement("div"); s.className="scrim"; s.id="scrim";
+  s.onclick=e=>{ if(e.target===s) closeModal(); };
+  s.innerHTML=`<div class="modal">${html}</div>`;
+  document.body.appendChild(s);
+}
+function closeModal(){ document.getElementById("scrim")?.remove(); }
+document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeModal(); });
+let toastTimer=null;
+function toast(msg){
+  const t=document.getElementById("toast"); t.textContent=msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove("show"), 2600);
+}
+
+/* re-lock when tab hidden for a while is handled by idle timer; lock on unload clears memory automatically */
+boot();
+</script>
+</body>
+</html>
