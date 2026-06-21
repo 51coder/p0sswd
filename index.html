@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0f1115">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
 <title>P0sswd · 安全密码库</title>
 <style>
   :root{
@@ -99,6 +103,10 @@
   .detail .k{font-size:12px;color:var(--muted);margin:14px 0 4px}
   .detail .v{display:flex;align-items:center;gap:8px;word-break:break-all}
   .detail .v code{font-family:ui-monospace,monospace}
+  .badge2fa{font-size:10px;font-weight:700;color:var(--accent2);border:1px solid var(--accent2);
+    border-radius:5px;padding:0 5px;vertical-align:middle;margin-left:4px}
+  .totp-ring{flex:none;width:60px;height:6px;border-radius:6px;background:var(--line);overflow:hidden}
+  .totp-ring i{display:block;height:100%;width:100%;background:var(--accent);transition:width 1s linear}
   a{color:var(--accent)}
   @media (max-width:720px){
     .app{grid-template-columns:1fr}
@@ -332,7 +340,7 @@ function render(){
   list.innerHTML = rows.map(({e,i}) =>
     `<div class="item" onclick="openDetail(${i})">
        <div class="avatar" style="background:${colorFor(e.title)}">${(e.title[0]||'?').toUpperCase()}</div>
-       <div class="meta"><div class="t">${esc(e.title)}</div><div class="u">${esc(e.username||e.url||'')}</div></div>
+       <div class="meta"><div class="t">${esc(e.title)}${e.totp?' <span class="badge2fa">2FA</span>':''}</div><div class="u">${esc(e.username||e.url||'')}</div></div>
        <button class="icon" onclick="event.stopPropagation();quickCopy(${i})">复制密码</button>
      </div>`).join("");
 }
@@ -351,6 +359,12 @@ function openDetail(i){
         <button class="icon" onclick="togglePw(${i})" id="dpwBtn">显示</button>
         <button class="icon" onclick="copyText(decode(VAULT.entries[${i}].password),'已复制密码')">复制</button>
       </div>
+      ${e.totp?`<div class="k">两步验证动态码</div>
+        <div class="v">
+          <code id="totpCode" style="font-size:22px;letter-spacing:3px">······</code>
+          <span id="totpRing" class="totp-ring"><i></i></span>
+          <button class="icon" onclick="copyText(document.getElementById('totpCode').textContent.replace(' ',''),'已复制动态码')">复制</button>
+        </div>`:""}
       ${e.url?`<div class="k">网址</div><div class="v"><a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.url)}</a></div>`:""}
       ${e.notes?`<div class="k">备注</div><div class="v">${esc(e.notes)}</div>`:""}
       <div class="k">分类</div><div class="v">${esc(e.cat)}</div>
@@ -360,6 +374,49 @@ function openDetail(i){
       <button class="danger" onclick="del(${i})">删除</button>
     </div>
   `);
+  if(e.totp) startTotp(e.totp);
+}
+
+/* ---------- TOTP (RFC 6238) ---------- */
+let totpTimer=null;
+function base32Decode(s){
+  s=s.replace(/=+$/,"").replace(/\s/g,"").toUpperCase();
+  const A="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"; let bits=0,val=0,out=[];
+  for(const ch of s){ const idx=A.indexOf(ch); if(idx<0) return null; val=(val<<5)|idx; bits+=5;
+    if(bits>=8){ out.push((val>>>(bits-8))&0xff); bits-=8; } }
+  return new Uint8Array(out);
+}
+function parseTotp(raw){
+  if(!raw) return "";
+  let secret = raw;
+  if(/^otpauth:\/\//i.test(raw)){
+    try{ secret = new URL(raw).searchParams.get("secret") || ""; }catch(_){ return ""; }
+  }
+  secret = secret.replace(/\s/g,"").toUpperCase();
+  return base32Decode(secret) ? secret : "";
+}
+async function totpCode(secret, period=30, digits=6){
+  const key=base32Decode(secret); if(!key) return null;
+  const counter=Math.floor(Date.now()/1000/period);
+  const buf=new ArrayBuffer(8), dv=new DataView(buf);
+  dv.setUint32(0, Math.floor(counter/2**32)); dv.setUint32(4, counter>>>0);
+  const ck=await crypto.subtle.importKey("raw",key,{name:"HMAC",hash:"SHA-1"},false,["sign"]);
+  const h=new Uint8Array(await crypto.subtle.sign("HMAC",ck,buf));
+  const o=h[h.length-1]&0xf;
+  const code=((h[o]&0x7f)<<24)|((h[o+1]&0xff)<<16)|((h[o+2]&0xff)<<8)|(h[o+3]&0xff);
+  return (code%10**digits).toString().padStart(digits,"0");
+}
+function startTotp(secret){
+  clearInterval(totpTimer);
+  const tick=async()=>{
+    const el=document.getElementById("totpCode"); if(!el){ clearInterval(totpTimer); return; }
+    const code=await totpCode(secret);
+    el.textContent = code ? code.slice(0,3)+" "+code.slice(3) : "无效密钥";
+    const left=30-(Math.floor(Date.now()/1000)%30);
+    const ring=document.querySelector("#totpRing i");
+    if(ring){ ring.style.width=(left/30*100)+"%"; ring.style.background = left<=5?"var(--danger)":"var(--accent)"; }
+  };
+  tick(); totpTimer=setInterval(tick,1000);
 }
 function field(k,v){ return v?`<div class="k">${k}</div><div class="v"><code>${esc(v)}</code>
   <button class="icon" onclick="copyText(${JSON.stringify(v)},'已复制')">复制</button></div>`:""; }
@@ -372,7 +429,7 @@ function togglePw(i){
 
 /* ---------- editor ---------- */
 function openEditor(i){
-  const e = (i!=null) ? VAULT.entries[i] : {title:"",username:"",password:"",url:"",notes:"",cat:"网站"};
+  const e = (i!=null) ? VAULT.entries[i] : {title:"",username:"",password:"",url:"",totp:"",notes:"",cat:"网站"};
   modal(`
     <h3>${i!=null?"编辑条目":"新建条目"}</h3>
     <div class="field"><label>名称 *</label><input id="f_title" value="${esc(e.title)}" placeholder="例如：GitHub"></div>
@@ -402,6 +459,9 @@ function openEditor(i){
       </div>
     </div>
     <div class="field"><label>网址</label><input id="f_url" value="${esc(e.url)}" placeholder="https://"></div>
+    <div class="field"><label>两步验证密钥 (2FA / TOTP，可选)</label>
+      <input id="f_totp" value="${esc(e.totp)}" placeholder="粘贴 Base32 密钥或 otpauth:// 链接">
+      <div class="hint">来自各网站「设置验证器 App」时显示的密钥，之后这里会自动生成 6 位动态码。</div></div>
     <div class="field"><label>分类</label><select id="f_cat">
       ${CATS.slice(1).map(c=>`<option ${c===e.cat?'selected':''}>${c}</option>`).join("")}</select></div>
     <div class="field"><label>备注</label><textarea id="f_notes" rows="3" placeholder="可选">${esc(e.notes)}</textarea></div>
@@ -420,10 +480,12 @@ async function saveEntry(i){
     username: document.getElementById("f_user").value.trim(),
     password: document.getElementById("f_pw").value,
     url: document.getElementById("f_url").value.trim(),
+    totp: parseTotp(document.getElementById("f_totp").value.trim()),
     cat: document.getElementById("f_cat").value,
     notes: document.getElementById("f_notes").value.trim(),
     updated: Date.now(),
   };
+  if(document.getElementById("f_totp").value.trim() && !e.totp){ toast("两步验证密钥无效"); return; }
   if(!e.title){ toast("请填写名称"); return; }
   if(i==null) VAULT.entries.push(e); else VAULT.entries[i]=e;
   await save(); closeModal(); render(); toast("已保存");
@@ -521,12 +583,17 @@ function modal(html){
   s.innerHTML=`<div class="modal">${html}</div>`;
   document.body.appendChild(s);
 }
-function closeModal(){ document.getElementById("scrim")?.remove(); }
+function closeModal(){ clearInterval(totpTimer); document.getElementById("scrim")?.remove(); }
 document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeModal(); });
 let toastTimer=null;
 function toast(msg){
   const t=document.getElementById("toast"); t.textContent=msg; t.classList.add("show");
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove("show"), 2600);
+}
+
+/* PWA: register service worker for offline use (only over http/https, not file://) */
+if("serviceWorker" in navigator && location.protocol.startsWith("http")){
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
 }
 
 /* re-lock when tab hidden for a while is handled by idle timer; lock on unload clears memory automatically */
